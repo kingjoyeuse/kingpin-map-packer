@@ -693,7 +693,7 @@ class ThumbnailMakerDialog(QDialog):
         hist = quantized_p.histogram()
         used_colors = sum(1 for c in hist[:255] if c > 0)
         d_txt = "dither ON" if dither else "dither OFF"
-        self.pcx_preview_stats_lbl.setText(f"8-bit PCX • {used_colors} colors • {d_txt} • slot 255 clean")
+        self.pcx_preview_stats_lbl.setText(f"8-bit PCX • {used_colors} colors • {d_txt} • idx 255 OK")
         self.actual_preview_lbl.setText("")
         self.actual_preview_lbl.setPixmap(_pil_rgb_to_qpixmap(quantized_p.convert("RGB")))
 
