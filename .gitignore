@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.spec
+*.bak
+*.tmp
+.pytest_cache/
+.venv/
+venv/
+Kingpin Map Packer.lnk
