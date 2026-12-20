@@ -6,7 +6,7 @@ A standalone Windows GUI utility for scanning compiled **Kingpin: Life of Crime*
 
 ## Download and run
 
-- **Windows executable (easiest):** Download `KingpinMapPacker.exe` from the [Releases](https://github.com/kingjoyeuse/kingpin-map-packer/releases) page and double-click it (or drag a `.bsp` file directly onto the app window or executable).
+- **Windows executable (easiest):** Download `KingpinMapPacker.exe` from the [Releases](https://github.com/kingjoyeuse/kingpin-map-packer/releases) page and double-click it (or drag one or more `.bsp` files directly onto the app window or executable).
 - **Run from Python source:**
   ```powershell
   pip install -r requirements.txt
@@ -17,6 +17,12 @@ A standalone Windows GUI utility for scanning compiled **Kingpin: Life of Crime*
   pip install pyinstaller
   .\build_exe.ps1
   ```
+
+## Multi-map tabs, Map Pack ZIPs, and Individual ZIPs
+
+Drop multiple `.bsp` files at once (or click **+ ADD .BSP...**) to give each map its own closable tab with independent `.pcx`, `.txt`, `.map`, and Extra Files sidebars. Export all open maps into one shared-file-free **Map Pack ZIP** (common textures, sounds, models, and skies are written once with zero duplicates), or export one separate `<mapname>.zip` per tab via **Make Individual ZIPs**.
+
+![Multi-map tabs and split Make Zip buttons](docs/multi-map.png)
 
 ## Interactive 3D model viewer
 
@@ -34,7 +40,7 @@ Drop any image (`.png`, `.jpg`, `.tga`, `.bmp`, `.webp`, `.pcx`, and more) onto 
 
 ## Features
 
-- **Drag-and-drop anywhere:** Drop a `.bsp` anywhere inside the window to scan it immediately. Mod directory and ZIP root prefix (`main/`, `crash/`, etc.) are inferred automatically from the `.bsp` path.
+- **Single-map and multi-map tabs:** Drop one `.bsp` anywhere inside the window for a clean single-map view, or drop multiple `.bsp` files (or click **+ ADD .BSP...**) to open each map on its own closable tab with independent `.pcx`, `.txt`, `.map`, and Extra Files sidebars. Mod directory and ZIP root prefix (`main/`, `crash/`, etc.) are inferred automatically from each `.bsp` path.
 - **Direct Kingpin BSP scanner (`IBSP` v38 and KPX `QBSP` v38):**
   - Parses `LUMP_TEXINFO` for `.tga`, `.wal`, and `.tga + .wal` pairs (with a toggle for companion `.wal` files) while ignoring compiler `.wal` sidecars of stock retail textures.
   - Parses `worldspawn "sky"` for all 6 skybox faces (`env/<sky>{bk,dn,ft,lf,rt,up}.{tga,pcx}`) plus Kingpin's reflection map (`env/<sky>winrefl.{tga,pcx}`).
@@ -45,8 +51,10 @@ Drop any image (`.png`, `.jpg`, `.tga`, `.bmp`, `.webp`, `.pcx`, and more) onto 
   - Built-in WAV audio player with a retro waveform scope, **Play**, **Stop**, **Loop**, and click-to-seek.
 - **Release files and pre-flight checks:**
   - Auto-detects voting thumbnail `.pcx` (`<mod>/pics/<map>.pcx`), readme `.txt` (`<mod>/txt/<map>.txt`), source `.map` (`<mod>/maps/tb_source/<map>.map`, editable target folder), LightPaint `.pnt`, and companion `.cfg` / `.nav` / `.loc` files in Extra Files.
-  - Highlights missing assets in red, warns on uppercase texture names or broken Bagman `dm_cashspawn` entities, and offers a one-click **Strip `_tb_*` Keys** button to safely clean unstripped TrenchBroom editor keys from `LUMP_ENTITIES` (saving a `.bsp.bak` backup first).
-- **Clean ZIP packing:** Clicking **MAKE ZIP...** opens a Save picker and writes a duplicate-free, forward-slash-normalized `.zip` ready to extract directly into a Kingpin root directory.
+  - Highlights missing assets in red, warns on broken Bagman `dm_cashspawn` entities, offers a one-click **Fix Texture Names** button to rename uppercase/spaced textures across loose `.tga`/`.wal` files (and `.wal` headers), the compiled `.bsp`, and the source `.map` (saving `.bak` backups first), and offers a one-click **Strip `_tb_*` Keys** button to safely clean unstripped TrenchBroom editor keys from `LUMP_ENTITIES`.
+- **Single ZIP, Map Pack ZIP, and Individual ZIPs:**
+  - With **1 map** open, **MAKE ZIP...** opens a Save picker and writes a duplicate-free, forward-slash-normalized `.zip` ready to extract directly into a Kingpin root directory.
+  - With **2 or more maps** open, the button splits into **MAKE MAP PACK ZIP...** (combines every open tab into one `.zip` while automatically deduplicating shared textures, sounds, models, and skies so common files are packed once) and **MAKE INDIVIDUAL ZIPS...** (picks an output folder and exports one separate `<mapname>.zip` per open tab).
 
 ## Running tests
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from PySide6.QtWidgets import QApplication
 
@@ -14,18 +14,17 @@ from .main_window import KingpinMapPackerWindow
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    initial_bsp: Optional[Path] = None
+    initial_bsps: List[Path] = []
     for a in args:
         p = Path(a)
         if p.is_file() and p.suffix.lower() == ".bsp":
-            initial_bsp = p
-            break
+            initial_bsps.append(p)
 
     app = QApplication(sys.argv)
     app.setApplicationName(APP_TITLE)
     app.setStyle("Fusion")
 
-    win = KingpinMapPackerWindow(initial_bsp=initial_bsp)
+    win = KingpinMapPackerWindow(initial_bsps=initial_bsps or None)
     win.show()
     return app.exec()
 

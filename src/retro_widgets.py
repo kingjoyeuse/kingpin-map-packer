@@ -184,9 +184,9 @@ QPushButton#makeZipBtn {
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #EDA43A, stop:1 #C76F19);
     color: #11151A;
     font-weight: bold;
-    font-size: 10pt;
-    letter-spacing: 0.8px;
-    padding: 6px 20px;
+    font-size: 9.5pt;
+    letter-spacing: 0.7px;
+    padding: 6px 16px;
     border-top: 2px solid #FAD28C;
     border-left: 2px solid #FAD28C;
     border-bottom: 2px solid #4A2306;
@@ -212,6 +212,40 @@ QPushButton#makeZipBtn:disabled {
     border-left: 2px solid #4D4840;
     border-bottom: 2px solid #1C1A17;
     border-right: 2px solid #1C1A17;
+}
+
+QPushButton#makeIndivBtn {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #35B6C4, stop:1 #1B7682);
+    color: #0B1216;
+    font-weight: bold;
+    font-size: 9.5pt;
+    letter-spacing: 0.7px;
+    padding: 6px 14px;
+    border-top: 2px solid #8CEEF7;
+    border-left: 2px solid #8CEEF7;
+    border-bottom: 2px solid #092B30;
+    border-right: 2px solid #092B30;
+}
+
+QPushButton#makeIndivBtn:hover {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #4AC9D6, stop:1 #228B99);
+}
+
+QPushButton#makeIndivBtn:pressed {
+    background-color: #165E68;
+    border-top: 2px solid #092B30;
+    border-left: 2px solid #092B30;
+    border-bottom: 2px solid #75E2EC;
+    border-right: 2px solid #75E2EC;
+}
+
+QPushButton#makeIndivBtn:disabled {
+    background-color: #263136;
+    color: #5E6D75;
+    border-top: 2px solid #36454C;
+    border-left: 2px solid #36454C;
+    border-bottom: 2px solid #12181C;
+    border-right: 2px solid #12181C;
 }
 
 QPushButton#accentCyanBtn {
@@ -298,6 +332,75 @@ QTabBar::tab:selected {
 QTabBar::tab:hover:!selected {
     background-color: #252B33;
     color: #D5DCE6;
+}
+
+QTabWidget#mapTabs::pane {
+    background-color: transparent;
+    border: none;
+    top: 0px;
+}
+
+QTabWidget#mapTabs[multiMode="true"]::pane {
+    background-color: transparent;
+    border-top: 2px solid #3EDAE8;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding-top: 5px;
+    top: -1px;
+}
+
+QTabWidget#mapTabs > QTabBar::tab {
+    background-color: #191E24;
+    color: #93A2B3;
+    font-family: "Consolas", "Tahoma", monospace;
+    font-weight: bold;
+    font-size: 8.5pt;
+    padding: 5px 10px;
+    margin-right: 3px;
+    border-top: 2px solid #3C4654;
+    border-left: 2px solid #3C4654;
+    border-right: 2px solid #0B0E12;
+    border-bottom: 1px solid #0B0E12;
+}
+
+QTabWidget#mapTabs > QTabBar::tab:selected {
+    background-color: #28323D;
+    color: #F2FAFC;
+    border-top: 2px solid #3EDAE8;
+    border-left: 2px solid #59697D;
+    border-right: 2px solid #0B0E12;
+    border-bottom: 2px solid #28323D;
+}
+
+QTabWidget#mapTabs > QTabBar::tab:hover:!selected {
+    background-color: #222933;
+    color: #DCE6F0;
+}
+
+QToolButton#mapTabCloseBtn {
+    background-color: #222933;
+    color: #9AA8B8;
+    font-family: "Consolas", monospace;
+    font-weight: bold;
+    font-size: 9pt;
+    border-top: 1px solid #495464;
+    border-left: 1px solid #495464;
+    border-bottom: 1px solid #0B0E12;
+    border-right: 1px solid #0B0E12;
+    margin-right: 4px;
+    padding: 0px;
+}
+
+QToolButton#mapTabCloseBtn:hover {
+    background-color: #7D232A;
+    color: #FFFFFF;
+    border-top: 1px solid #D96C75;
+    border-left: 1px solid #D96C75;
+}
+
+QToolButton#mapTabCloseBtn:pressed {
+    background-color: #54151A;
 }
 
 QTableWidget {

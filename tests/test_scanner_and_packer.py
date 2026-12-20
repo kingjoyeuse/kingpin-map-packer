@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 from PIL import Image
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent, QWheelEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from src.asset_preview import (
     DEFAULT_MODEL_PITCH,
@@ -32,7 +32,14 @@ from src.asset_preview import (
     render_model_3d_preview,
     render_model_mesh,
 )
-from src.bsp_scanner import extract_model_asset_refs, parse_entity_lump, scan_bsp, strip_tb_keys_from_bsp
+from src.bsp_scanner import (
+    apply_texture_name_fixes,
+    extract_model_asset_refs,
+    parse_entity_lump,
+    plan_texture_name_fixes,
+    scan_bsp,
+    strip_tb_keys_from_bsp,
+)
 from src.main_window import AssetLightboxDialog, KingpinMapPackerWindow
 from src.pcx_validator import validate_kingpin_pcx
 from src.stock_index import clear_stock_cache, get_stock_list_path
@@ -312,94 +319,104 @@ class LiveGuiWorkflowTests(unittest.TestCase):
         try:
             # 1. Load Map A (auto-detects pcx, txt, map, and companion team_stackedwater.cfg)
             win.load_bsp(bsp_a, prompt_if_outside_maps=False)
-            self.assertEqual(win.scan_result.map_name, "team_stackedwater")
-            self.assertTrue(win.pcx_chk.isChecked())
-            self.assertTrue(win.txt_chk.isChecked())
-            self.assertTrue(win.map_chk.isChecked())
-            self.assertEqual(win.pcx_led.state(), "green")
+            s = win.current_session()
+            self.assertIsNotNone(s)
+            self.assertFalse(win.is_multi_map_mode())
+            self.assertTrue(win.map_tabs.tabBar().isHidden())
+            self.assertFalse(win.make_zip_btn.isHidden())
+            self.assertTrue(win.make_pack_zip_btn.isHidden())
+            self.assertTrue(win.make_indiv_zips_btn.isHidden())
+
+            self.assertEqual(s.scan_result.map_name, "team_stackedwater")
+            self.assertTrue(s.pcx_chk.isChecked())
+            self.assertTrue(s.txt_chk.isChecked())
+            self.assertTrue(s.map_chk.isChecked())
+            self.assertEqual(s.pcx_led.state(), "green")
 
             cfg = Path(r"C:\Games\kingpin2\main\maps\team_stackedwater.cfg")
             expected_extras = 1 if cfg.is_file() else 0
-            self.assertEqual(len(win.extra_files), expected_extras)
+            self.assertEqual(len(s.extra_files), expected_extras)
             if cfg.is_file():
-                self.assertEqual(win.extra_files[0].rel_path_in_mod, "maps/team_stackedwater.cfg")
+                self.assertEqual(s.extra_files[0].rel_path_in_mod, "maps/team_stackedwater.cfg")
 
             # Verify inline thumbnails populated and switching inspector to a Sound shows waveform + audio controls
             sound_row = next(
-                (i for i, a in enumerate(win.scan_result.custom_assets) if a.category == "Sound"),
+                (i for i, a in enumerate(s.scan_result.custom_assets) if a.category == "Sound"),
                 None,
             )
             self.assertIsNotNone(sound_row)
-            win.custom_table.selectRow(sound_row)
-            win._inspect_asset(win.scan_result.custom_assets[sound_row])
-            self.assertEqual(win.media_stack.currentIndex(), 1)
-            self.assertIsNotNone(win._inspected_wav)
-            self.assertGreater(win._inspected_wav.duration_sec, 0.5)
-            self.assertTrue(any(p > 0.05 for p in win._inspected_wav.peaks))
+            s.custom_table.selectRow(sound_row)
+            s._inspect_asset(s.scan_result.custom_assets[sound_row])
+            self.assertEqual(s.media_stack.currentIndex(), 1)
+            self.assertIsNotNone(s._inspected_wav)
+            self.assertGreater(s._inspected_wav.duration_sec, 0.5)
+            self.assertTrue(any(p > 0.05 for p in s._inspected_wav.peaks))
 
             # Verify stock table also renders inline thumbnails (textures, skybox from Pak0, sounds)
-            while win._thumb_queue:
-                win._process_thumb_batch()
-            self.assertEqual(win.stock_table.columnCount(), 5)
-            self.assertGreater(win.stock_table.rowCount(), 50)
-            for check_row in (0, 1, win.stock_table.rowCount() - 1):
-                it = win.stock_table.item(check_row, 0)
+            s.drain_thumbnails()
+            self.assertEqual(s.stock_table.columnCount(), 5)
+            self.assertGreater(s.stock_table.rowCount(), 50)
+            for check_row in (0, 1, s.stock_table.rowCount() - 1):
+                it = s.stock_table.item(check_row, 0)
                 self.assertIsNotNone(it)
                 self.assertFalse(it.icon().isNull(), f"Stock row {check_row} missing thumbnail icon")
 
-            # Verify dropping a .bsp onto ANY child widget (search input, extras table, banner) loads the map!
+            # Verify dropping a .bsp onto ANY child widget (search input, extras table, banner) opens it in a new tab!
             mime_b = QMimeData()
             mime_b.setUrls([QUrl.fromLocalFile(str(bsp_b))])
-            for target_widget in (win.custom_search, win.extras_table, win.banner):
-                # Switch back to map A first, then drop map B onto target_widget
-                if win.scan_result.map_name != "team_stackedwater":
-                    win.load_bsp(bsp_a, prompt_if_outside_maps=False)
+            for target_name in ("custom_search", "extras_table", "banner"):
+                win.load_bsp(bsp_a, prompt_if_outside_maps=False)
+                cur = win.current_session()
+                target_widget = win.banner if target_name == "banner" else getattr(cur, target_name)
                 de = QDragEnterEvent(QPoint(10, 10), Qt.CopyAction, mime_b, Qt.LeftButton, Qt.NoModifier)
                 self.app.sendEvent(target_widget, de)
-                self.assertTrue(de.isAccepted(), f"DragEnter rejected on {target_widget}")
+                self.assertTrue(de.isAccepted(), f"DragEnter rejected on {target_name}")
                 dp = QDropEvent(QPointF(10, 10), Qt.CopyAction, mime_b, Qt.LeftButton, Qt.NoModifier)
                 self.app.sendEvent(target_widget, dp)
-                self.assertTrue(dp.isAccepted(), f"Drop rejected on {target_widget}")
+                self.assertTrue(dp.isAccepted(), f"Drop rejected on {target_name}")
                 self.assertEqual(win.scan_result.map_name, "3dmark_05")
+                self.assertEqual(len(win.loaded_sessions()), 2)
 
-            # 2. Transition A -> B: ensure Map A extras & PCX don't leak into Map B
+            # 2. Transition A -> B (single-map replace): ensure Map A extras & PCX don't leak into Map B
             win.load_bsp(bsp_b, prompt_if_outside_maps=False)
-            self.assertEqual(win.scan_result.map_name, "3dmark_05")
-            self.assertEqual(len(win.extra_files), 0)
-            self.assertIsNone(win.pcx_path)
-            self.assertEqual(win.bsp_led.state(), "red")  # 3dmark_05 has missing skybox
+            s = win.current_session()
+            self.assertEqual(s.scan_result.map_name, "3dmark_05")
+            self.assertEqual(len(s.extra_files), 0)
+            self.assertIsNone(s.pcx_path)
+            self.assertEqual(s.bsp_led.state(), "red")  # 3dmark_05 has missing skybox
             # Toggle companion .wal off & verify item count drops
-            before_items, _ = win.collect_pack_items()
-            win.companion_wal_chk.setChecked(False)
-            after_items, _ = win.collect_pack_items()
+            before_items, _ = s.collect_pack_items()
+            s.companion_wal_chk.setChecked(False)
+            after_items, _ = s.collect_pack_items()
             self.assertLess(len(after_items), len(before_items))
 
             # Inspect 3D MDX model on 3dmark_05 -> Textured ON / Edges OFF / Wireframe OFF defaults + Reset View!
-            mdx_asset = next((a for a in win.scan_result.custom_assets if a.rel_path.lower().endswith(".mdx")), None)
+            mdx_asset = next((a for a in s.scan_result.custom_assets if a.rel_path.lower().endswith(".mdx")), None)
             self.assertIsNotNone(mdx_asset)
-            win._inspect_asset(mdx_asset)
-            self.assertEqual(win.media_stack.currentIndex(), 2)
-            self.assertTrue(win.model_textured_chk.isChecked())
-            self.assertFalse(win.model_edges_chk.isChecked())
-            self.assertFalse(win.model_wireframe_chk.isChecked())
-            self.assertFalse(win.model_textured_chk.isHidden())
-            self.assertFalse(win.model_edges_chk.isHidden())
-            self.assertFalse(win.model_wireframe_chk.isHidden())
-            self.assertFalse(win.model_reset_btn.isHidden())
-            self.assertFalse(win.strip_tb_btn.isHidden())  # 3dmark_05 has _tb_* keys!
+            s._inspect_asset(mdx_asset)
+            self.assertEqual(s.media_stack.currentIndex(), 2)
+            self.assertTrue(s.model_textured_chk.isChecked())
+            self.assertFalse(s.model_edges_chk.isChecked())
+            self.assertFalse(s.model_wireframe_chk.isChecked())
+            self.assertFalse(s.model_textured_chk.isHidden())
+            self.assertFalse(s.model_edges_chk.isHidden())
+            self.assertFalse(s.model_wireframe_chk.isHidden())
+            self.assertFalse(s.model_reset_btn.isHidden())
+            self.assertFalse(s.strip_tb_btn.isHidden())  # 3dmark_05 has _tb_* keys!
 
             # Verify model skin textures are automatically included in pack items for 3dmark_05
-            pack_3d, _ = win.collect_pack_items()
+            pack_3d, _ = s.collect_pack_items()
             pack_paths = {it.rel_path_in_mod.lower() for it in pack_3d}
             self.assertIn("models/objects/joycommon/joy_x.mdx", pack_paths)
             self.assertIn("models/objects/joycommon/joy_x.tga", pack_paths)
 
             # 3. Transition B -> A and pack into temp ZIP
             win.load_bsp(bsp_a, prompt_if_outside_maps=False)
-            self.assertEqual(win.scan_result.map_name, "team_stackedwater")
-            self.assertEqual(win.bsp_led.state(), "green")
+            s = win.current_session()
+            self.assertEqual(s.scan_result.map_name, "team_stackedwater")
+            self.assertEqual(s.bsp_led.state(), "green")
 
-            win.map_subdir_edit.setText("maps/tb_source")
+            s.map_subdir_edit.setText("maps/tb_source")
             items, total_b = win.collect_pack_items()
             self.assertEqual(len(items), 15 + expected_extras)
             expected_bytes = sum(it.disk_path.stat().st_size for it in items if it.disk_path)
@@ -423,6 +440,179 @@ class LiveGuiWorkflowTests(unittest.TestCase):
                 self.assertEqual(win._last_save_dir, out_zip.parent)
         finally:
             win.close()
+
+    def test_multi_map_tabs_dedup_pack_and_individual_zips(self) -> None:
+        bsp_sw = Path(r"C:\Games\kingpin2\main\maps\team_stackedwater.bsp")
+        bsp_05 = Path(r"C:\Games\kingpin2\main\maps\3dmark_05.bsp")
+        bsp_18 = Path(r"C:\Games\kingpin2\main\maps\3dmark_18.bsp")
+        if not (bsp_sw.is_file() and bsp_05.is_file() and bsp_18.is_file()):
+            self.skipTest("Multi-map real test BSPs not present on disk")
+
+        win = KingpinMapPackerWindow()
+        try:
+            # 1. Drop all 3 BSPs at once anywhere in the window -> 3 tabs, tab bar visible, split Make Zip buttons!
+            mime_multi = QMimeData()
+            mime_multi.setUrls([
+                QUrl.fromLocalFile(str(bsp_sw)),
+                QUrl.fromLocalFile(str(bsp_05)),
+                QUrl.fromLocalFile(str(bsp_18)),
+            ])
+            de = QDragEnterEvent(QPoint(20, 20), Qt.CopyAction, mime_multi, Qt.LeftButton, Qt.NoModifier)
+            self.app.sendEvent(win.banner, de)
+            self.assertTrue(de.isAccepted())
+            dp = QDropEvent(QPointF(20, 20), Qt.CopyAction, mime_multi, Qt.LeftButton, Qt.NoModifier)
+            self.app.sendEvent(win.banner, dp)
+            self.assertTrue(dp.isAccepted())
+
+            self.assertTrue(win.is_multi_map_mode())
+            self.assertEqual(len(win.loaded_sessions()), 3)
+            self.assertEqual(win.map_tabs.count(), 3)
+            self.assertFalse(win.map_tabs.tabBar().isHidden())
+            self.assertTrue(win.make_zip_btn.isHidden())
+            self.assertFalse(win.make_pack_zip_btn.isHidden())
+            self.assertFalse(win.make_indiv_zips_btn.isHidden())
+            self.assertTrue(win.make_pack_zip_btn.isEnabled())
+            self.assertTrue(win.make_indiv_zips_btn.isEnabled())
+
+            # 2. Dropping an already-open BSP must NOT create a 4th duplicate tab
+            win.add_bsps([bsp_05], prompt_if_outside_maps=False)
+            self.assertEqual(win.map_tabs.count(), 3)
+            self.assertEqual(win.current_session().scan_result.map_name, "3dmark_05")
+
+            # 3. Verify per-tab sidebar isolation (PCX/TXT/MAP/extras stay scoped per map tab)
+            sess_sw, sess_05, sess_18 = win.loaded_sessions()
+            self.assertEqual(sess_sw.scan_result.map_name, "team_stackedwater")
+            self.assertEqual(sess_05.scan_result.map_name, "3dmark_05")
+            self.assertEqual(sess_18.scan_result.map_name, "3dmark_18")
+            self.assertTrue(sess_sw.pcx_chk.isChecked())
+            self.assertFalse(sess_05.pcx_chk.isChecked())
+            self.assertFalse(sess_18.pcx_chk.isChecked())
+
+            # Toggle off .map on team_stackedwater -> live UI count drops by 1 and 3dmark_18's .map stays untouched
+            ui_plan_before, _, _ = win.collect_all_pack_items()
+            sess_18_map_before = sess_18.map_chk.isChecked()
+            sess_sw.map_chk.setChecked(False)
+            self.assertEqual(sess_18.map_chk.isChecked(), sess_18_map_before)
+            self.assertIn(f"{len(ui_plan_before) - 1} unique files", win.pack_stats_lbl.text())
+            sess_sw.map_chk.setChecked(True)
+            self.assertIn(f"{len(ui_plan_before)} unique files", win.pack_stats_lbl.text())
+
+            # 4. Verify live UI dedup counts match Map Pack ZIP output 100% (3dmark_05 + 3dmark_18 share textures/sounds!)
+            ui_plan, ui_dups, _ui_bytes = win.collect_all_pack_items()
+            self.assertGreater(len(ui_dups), 15, "Expected shared 3dmark textures/sounds to be deduplicated")
+            self.assertIn(f"{len(ui_plan)} unique files", win.pack_stats_lbl.text())
+            self.assertIn(f"({len(ui_dups)} shared)", win.pack_stats_lbl.text())
+
+            with tempfile.TemporaryDirectory() as td:
+                pack_zip = Path(td) / "triple_pack.zip"
+                # Cancel in Map Pack Save picker -> writes nothing
+                with patch("src.main_window.QFileDialog.getSaveFileName", return_value=("", "")):
+                    self.assertIsNone(win._make_map_pack_zip(show_completion_dialog=False))
+                self.assertFalse(pack_zip.exists())
+
+                # Build combined Map Pack ZIP
+                with patch("src.main_window.QFileDialog.getSaveFileName", return_value=(str(pack_zip), "ZIP Archives (*.zip)")):
+                    pr_pack = win._make_map_pack_zip(show_completion_dialog=False)
+                self.assertIsNotNone(pr_pack)
+                self.assertTrue(pack_zip.is_file())
+                self.assertEqual(pr_pack.file_count, len(ui_plan))
+                self.assertEqual(len(pr_pack.duplicates_skipped), len(ui_dups))
+
+                with zipfile.ZipFile(pack_zip) as zf:
+                    names = zf.namelist()
+                self.assertEqual(len(names), len(ui_plan))
+                self.assertEqual(len(names), len({n.lower() for n in names}), "Map Pack ZIP had duplicate paths!")
+                self.assertTrue(all("\\" not in n for n in names))
+                lower_names = {n.lower() for n in names}
+                # All 3 BSPs + unique assets from each map present once
+                self.assertIn("main/maps/team_stackedwater.bsp", lower_names)
+                self.assertIn("main/maps/3dmark_05.bsp", lower_names)
+                self.assertIn("main/maps/3dmark_18.bsp", lower_names)
+                self.assertIn("main/pics/team_stackedwater.pcx", lower_names)
+                self.assertIn("main/models/objects/joycommon/joy_x.mdx", lower_names)
+                self.assertIn("main/models/objects/joycommon/joy_x.tga", lower_names)
+                self.assertIn("main/models/props/3dmark/redchair.md2", lower_names)
+                self.assertIn("main/sound/3dmark/metald_alarm.wav", lower_names)
+
+                # 5. Build Individual ZIPs into a temp output directory
+                indiv_dir = Path(td) / "individual_out"
+                # Cancel in folder picker -> writes nothing
+                with patch("src.main_window.QFileDialog.getExistingDirectory", return_value=""):
+                    self.assertIsNone(win._make_individual_zips(show_completion_dialog=False))
+                self.assertFalse(indiv_dir.exists())
+
+                with patch("src.main_window.QFileDialog.getExistingDirectory", return_value=str(indiv_dir)):
+                    indiv_results = win._make_individual_zips(show_completion_dialog=False)
+                self.assertIsNotNone(indiv_results)
+                self.assertEqual(len(indiv_results), 3)
+                z_sw = indiv_dir / "team_stackedwater.zip"
+                z_05 = indiv_dir / "3dmark_05.zip"
+                z_18 = indiv_dir / "3dmark_18.zip"
+                self.assertTrue(z_sw.is_file())
+                self.assertTrue(z_05.is_file())
+                self.assertTrue(z_18.is_file())
+
+                with zipfile.ZipFile(z_sw) as zf:
+                    sw_names = {n.lower() for n in zf.namelist()}
+                self.assertIn("main/maps/team_stackedwater.bsp", sw_names)
+                self.assertIn("main/pics/team_stackedwater.pcx", sw_names)
+                self.assertNotIn("main/maps/3dmark_05.bsp", sw_names)
+
+                with zipfile.ZipFile(z_05) as zf:
+                    n05 = {n.lower() for n in zf.namelist()}
+                self.assertIn("main/maps/3dmark_05.bsp", n05)
+                self.assertIn("main/models/objects/joycommon/joy_x.mdx", n05)
+                self.assertNotIn("main/maps/3dmark_18.bsp", n05)
+                self.assertNotIn("main/maps/team_stackedwater.bsp", n05)
+
+                with zipfile.ZipFile(z_18) as zf:
+                    n18 = {n.lower() for n in zf.namelist()}
+                self.assertIn("main/maps/3dmark_18.bsp", n18)
+                self.assertIn("main/models/props/3dmark/redchair.md2", n18)
+                self.assertNotIn("main/maps/3dmark_05.bsp", n18)
+
+            # 6. Close tabs down from 3 -> 2 -> 1 -> verifies clean teardown & return to single MAKE ZIP mode!
+            win._close_map_tab(2)  # close 3dmark_18
+            self.assertEqual(win.map_tabs.count(), 2)
+            self.assertTrue(win.is_multi_map_mode())
+
+            win._close_map_tab(1)  # close 3dmark_05 -> 1 map left (team_stackedwater)
+            self.assertEqual(win.map_tabs.count(), 1)
+            self.assertFalse(win.is_multi_map_mode())
+            self.assertTrue(win.map_tabs.tabBar().isHidden())
+            self.assertFalse(win.make_zip_btn.isHidden())
+            self.assertTrue(win.make_pack_zip_btn.isHidden())
+            self.assertTrue(win.make_indiv_zips_btn.isHidden())
+            self.assertEqual(win.scan_result.map_name, "team_stackedwater")
+
+            # 7. Close All returns cleanly to idle state
+            win._close_all_tabs()
+            self.assertEqual(len(win.loaded_sessions()), 0)
+            self.assertEqual(win.map_tabs.count(), 1)
+            self.assertFalse(win.make_zip_btn.isEnabled())
+        finally:
+            win.close()
+
+    def test_multi_mod_prefix_pack_dedup(self) -> None:
+        """Combining maps from two different mod folders (e.g. main/ + bagman/) keeps each mod prefix intact."""
+        with tempfile.TemporaryDirectory() as td:
+            f_main = Path(td) / "m.tga"
+            f_bag = Path(td) / "b.tga"
+            f_main.write_bytes(b"MAIN")
+            f_bag.write_bytes(b"BAG")
+            out_zip = Path(td) / "cross_mod.zip"
+            pr = create_map_zip(
+                out_zip,
+                "main",
+                [
+                    PackItem("textures/shared/wall.tga", disk_path=f_main, mod_prefix="main"),
+                    PackItem("textures/shared/WALL.TGA", disk_path=f_main, mod_prefix="main"),
+                    PackItem("textures/shared/wall.tga", disk_path=f_bag, mod_prefix="bagman"),
+                ],
+            )
+            self.assertEqual(pr.file_count, 2)
+            self.assertEqual(len(pr.duplicates_skipped), 1)
+            self.assertEqual(sorted(pr.entries), ["bagman/textures/shared/wall.tga", "main/textures/shared/wall.tga"])
 
     def test_stock_file_list_and_asset_previews(self) -> None:
         # Plain-text stock_files.txt must exist and have > 5000 entries
@@ -564,6 +754,174 @@ class LiveGuiWorkflowTests(unittest.TestCase):
                 sorted(a.rel_path.lower() for a in after.custom_assets),
                 sorted(a.rel_path.lower() for a in before.custom_assets),
             )
+
+    def test_fix_texture_names_real_3dmark68_gui_and_backups(self) -> None:
+        src_bsp = Path(r"C:\Games\kingpin2\main\maps\3dmark_68.bsp")
+        src_map = Path(r"C:\Games\kingpin2\main\maps\3dmark_68.map")
+        src_tex_dir = Path(r"C:\Games\kingpin2\main\textures\3dmark")
+        if not (src_bsp.is_file() and src_map.is_file() and src_tex_dir.is_dir()):
+            self.skipTest("3dmark_68 test assets not present on disk")
+
+        with tempfile.TemporaryDirectory() as td:
+            mod = Path(td) / "main"
+            (mod / "maps").mkdir(parents=True)
+            (mod / "textures" / "3dmark").mkdir(parents=True)
+
+            tmp_bsp = mod / "maps" / "3dmark_68.bsp"
+            tmp_map = mod / "maps" / "3dmark_68.map"
+            shutil.copy2(src_bsp, tmp_bsp)
+            shutil.copy2(src_map, tmp_map)
+            for fname in ("3dmark_skyB.tga", "3dmark_skyB.wal", "ComputerScreen01.tga", "ComputerScreen01.wal"):
+                src_f = src_tex_dir / fname
+                if src_f.is_file():
+                    shutil.copy2(src_f, mod / "textures" / "3dmark" / fname)
+
+            orig_bsp = tmp_bsp.read_bytes()
+            orig_lumps = [struct.unpack_from("<ii", orig_bsp, 8 + i * 8) for i in range(19)]
+
+            win = KingpinMapPackerWindow()
+            try:
+                win.load_bsp(tmp_bsp, prompt_if_outside_maps=False)
+                s = win.current_session()
+                self.assertEqual(s.scan_result.uppercase_tex_names, ["3dmark/3dmark_skyB", "3dmark/ComputerScreen01"])
+                self.assertFalse(s.fix_tex_names_btn.isHidden())
+
+                # Verify offending texture rows are highlighted with amber warning background before fix
+                warn_rows = [
+                    r for r, a in enumerate(s.scan_result.custom_assets) if a.warnings
+                ]
+                self.assertEqual(len(warn_rows), 4)  # skyB.tga, skyB.wal, ComputerScreen01.tga, ComputerScreen01.wal
+                for r in warn_rows:
+                    self.assertEqual(s.custom_table.item(r, 4).background().color().name().lower(), "#3a2b12")
+
+                # Click FIX TEXTURE NAMES -> confirm Yes in dialog
+                with patch("src.map_session.QMessageBox.question", return_value=QMessageBox.Yes):
+                    s._fix_texture_names_clicked()
+
+                # 1. Rescan cleared uppercase warning, cleared row highlights, and hid FIX TEXTURE NAMES button!
+                self.assertEqual(s.scan_result.uppercase_tex_names, [])
+                self.assertTrue(s.fix_tex_names_btn.isHidden())
+                self.assertEqual([a for a in s.scan_result.custom_assets if a.warnings], [])
+
+                # 2. Verify TRUE NTFS on-disk casing is now all lowercase
+                actual_names = sorted(os.listdir(mod / "textures" / "3dmark"))
+                self.assertEqual(
+                    actual_names,
+                    ["3dmark_skyb.tga", "3dmark_skyb.wal", "computerscreen01.tga", "computerscreen01.wal"],
+                )
+
+                # 3. Verify .wal internal header name[32] was also lowercased
+                wal_hdr = (mod / "textures" / "3dmark" / "computerscreen01.wal").read_bytes()[:32]
+                self.assertEqual(wal_hdr.split(b"\x00", 1)[0].decode("latin1"), "3dmark/computerscreen01")
+
+                # 4. Verify .bsp backups + bit-for-bit preservation of all 18 non-texinfo lumps
+                self.assertTrue((mod / "maps" / "3dmark_68.bsp.bak").is_file())
+                self.assertTrue((mod / "maps" / "3dmark_68.map.bak").is_file())
+                new_bsp = tmp_bsp.read_bytes()
+                self.assertEqual(len(new_bsp), len(orig_bsp))
+                new_lumps = [struct.unpack_from("<ii", new_bsp, 8 + i * 8) for i in range(19)]
+                self.assertEqual(new_lumps, orig_lumps)
+                for i in range(19):
+                    if i == 5:
+                        continue
+                    off, ln = orig_lumps[i]
+                    self.assertEqual(new_bsp[off : off + ln], orig_bsp[off : off + ln])
+
+                # 5. Verify .map updated all 12 brush faces cleanly (8 skyB + 4 ComputerScreen01)
+                new_map_txt = tmp_map.read_text(encoding="latin1", errors="replace")
+                self.assertNotIn("3dmark/3dmark_skyB", new_map_txt)
+                self.assertNotIn("3dmark/ComputerScreen01", new_map_txt)
+                self.assertIn("3dmark/3dmark_skyb", new_map_txt)
+                self.assertIn("3dmark/computerscreen01", new_map_txt)
+            finally:
+                win.close()
+
+    def test_fix_texture_names_spaces_folders_stock_and_collision_safety(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            mod = Path(td) / "main"
+            (mod / "maps").mkdir(parents=True)
+            (mod / "textures" / "My Folder").mkdir(parents=True)
+            (mod / "textures" / "Max_Misc").mkdir(parents=True)
+            (mod / "textures" / "collide").mkdir(parents=True)
+
+            # Spaced folder + spaced file (plus unrelated file that must stay safe in 'My Folder')
+            (mod / "textures" / "My Folder" / "Brick Wall 01.tga").write_bytes(b"TGA_SPACE")
+            (mod / "textures" / "My Folder" / "unrelated.tga").write_bytes(b"KEEP_ME")
+            # Case-only folder + uppercase file + uppercase extension
+            (mod / "textures" / "Max_Misc" / "PipeA.TGA").write_bytes(b"TGA_PIPE")
+            # Collision pair: 'Wall 1.tga' would collide with existing separate 'wall_1.tga'
+            (mod / "textures" / "collide" / "Wall 1.tga").write_bytes(b"SPACE_WALL")
+            (mod / "textures" / "collide" / "wall_1.tga").write_bytes(b"EXISTING_WALL")
+
+            bsp_path = mod / "maps" / "test_fix.bsp"
+            _build_synthetic_bsp(
+                bsp_path,
+                entities='{ "classname" "worldspawn" "message" "Keep My Folder Untouched" }',
+                texinfos=[
+                    ("My Folder/Brick Wall 01", 0),
+                    ("Max_Misc/PipeA", 0),
+                    ("WOOD/WD_SY_M1", 0),  # stock texture referenced uppercase in BSP
+                    ("collide/Wall 1", 0),  # collides on disk -> must be safely skipped!
+                ],
+            )
+            map_path = mod / "maps" / "test_fix.map"
+            map_path.write_text(
+                '// Game: Kingpin\r\n'
+                '{\r\n'
+                '"classname" "worldspawn"\r\n'
+                '"message" "Keep My Folder/Brick Wall 01 Untouched"\r\n'
+                '{\r\n'
+                '( 0 0 0 ) ( 0 64 0 ) ( 64 0 0 ) "My Folder/Brick Wall 01" [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1 0 0 0\r\n'
+                '( 0 0 0 ) ( 64 0 0 ) ( 0 0 64 ) Max_Misc/PipeA 0 0 0 1 1\r\n'
+                '( 0 0 0 ) ( 0 0 64 ) ( 0 64 0 ) WOOD/WD_SY_M1 [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0\r\n'
+                '( 0 0 64 ) ( 64 0 64 ) ( 0 64 64 ) "collide/Wall 1" [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1 0 0 0\r\n'
+                '}\r\n'
+                '}\r\n',
+                encoding="latin1",
+            )
+
+            plan = plan_texture_name_fixes(bsp_path, mod, map_path=map_path)
+            self.assertEqual(len(plan.conflicts), 1)
+            self.assertIn("collide/Wall 1", plan.conflicts[0])
+            self.assertEqual(
+                plan.tex_renames,
+                [
+                    ("Max_Misc/PipeA", "max_misc/pipea"),
+                    ("My Folder/Brick Wall 01", "my_folder/brick_wall_01"),
+                    ("WOOD/WD_SY_M1", "wood/wd_sy_m1"),
+                ],
+            )
+            self.assertEqual(plan.bsp_texinfo_hits, 3)
+            self.assertEqual(plan.map_face_hits, 3)
+
+            fx = apply_texture_name_fixes(plan, create_backups=True)
+            self.assertEqual(fx.textures_renamed, 3)
+            self.assertEqual(fx.dirs_renamed, 1)  # Max_Misc -> max_misc
+            self.assertEqual(fx.files_renamed, 2)  # Brick Wall 01.tga + PipeA.TGA
+            self.assertEqual(fx.bsp_texinfos_updated, 3)
+            self.assertEqual(fx.map_faces_updated, 3)
+
+            # Verify true on-disk folder & file names
+            top_dirs = sorted(os.listdir(mod / "textures"))
+            self.assertIn("max_misc", top_dirs)
+            self.assertIn("my_folder", top_dirs)
+            self.assertIn("My Folder", top_dirs)  # preserved because unrelated.tga lives there!
+            self.assertEqual(os.listdir(mod / "textures" / "max_misc"), ["pipea.tga"])
+            self.assertEqual(os.listdir(mod / "textures" / "my_folder"), ["brick_wall_01.tga"])
+            self.assertEqual(os.listdir(mod / "textures" / "My Folder"), ["unrelated.tga"])
+
+            # Verify colliding file was NOT clobbered!
+            self.assertEqual((mod / "textures" / "collide" / "wall_1.tga").read_bytes(), b"EXISTING_WALL")
+            self.assertEqual((mod / "textures" / "collide" / "Wall 1.tga").read_bytes(), b"SPACE_WALL")
+
+            # Verify .map preserved CRLF, preserved entity string message, and updated all 3 brush faces
+            raw_map = map_path.read_bytes().decode("latin1")
+            self.assertIn("\r\n", raw_map)
+            self.assertIn('"message" "Keep My Folder/Brick Wall 01 Untouched"', raw_map)
+            self.assertIn(") my_folder/brick_wall_01 [ 1 0 0 0 ]", raw_map)
+            self.assertIn(") max_misc/pipea 0 0 0 1 1", raw_map)
+            self.assertIn(") wood/wd_sy_m1 [ 1 0 0 0 ]", raw_map)
+            self.assertIn(') "collide/Wall 1" [ 1 0 0 0 ]', raw_map)
 
     def test_thumbnail_maker_crop_borders_and_pcx_compliance(self) -> None:
         with tempfile.TemporaryDirectory() as td:

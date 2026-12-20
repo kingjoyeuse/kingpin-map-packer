@@ -1,4 +1,4 @@
-"""Clean, duplicate-free, forward-slash-normalized ZIP builder for Kingpin map releases."""
+"""Clean, duplicate-free, forward-slash-normalized ZIP builder for single and multi-map Kingpin releases."""
 
 from __future__ import annotations
 
@@ -14,12 +14,14 @@ from .stock_index import normalize_rel_path, read_pak_entry_bytes
 
 @dataclass
 class PackItem:
-    """One file to pack into the release archive."""
+    """One file to pack into a release archive."""
 
     rel_path_in_mod: str  # Relative path inside <mod>/, e.g. 'textures/stackedwater/water_flow.tga'
     disk_path: Optional[Path] = None
     pak_source: Optional[Tuple[Path, str]] = None
     category: str = ""
+    mod_prefix: Optional[str] = None  # Overrides default mod_prefix when combining multi-mod packs
+    size_bytes: Optional[int] = None
 
 
 @dataclass
@@ -53,6 +55,42 @@ def build_zip_arcname(mod_prefix: str, rel_path_in_mod: str) -> str:
     return f"{prefix}/{'/'.join(parts)}"
 
 
+def _item_size_bytes(item: PackItem) -> int:
+    if item.size_bytes is not None:
+        return item.size_bytes
+    if item.disk_path is not None and item.disk_path.is_file():
+        return item.disk_path.stat().st_size
+    return 0
+
+
+def dedupe_pack_items(
+    items: Sequence[PackItem],
+    default_mod_prefix: str = "main",
+) -> Tuple[List[Tuple[str, PackItem]], List[str], int]:
+    """Deduplicate PackItems strictly case-insensitively by normalized archive path.
+
+    Returns (unique_plan, duplicates_skipped, total_uncompressed_bytes).
+    Shared by both live UI counters and create_map_zip() so counts always match 100%.
+    """
+    seen_lower: Set[str] = set()
+    plan: List[Tuple[str, PackItem]] = []
+    duplicates: List[str] = []
+    total_bytes = 0
+
+    for item in items:
+        prefix = item.mod_prefix or default_mod_prefix
+        arcname = build_zip_arcname(prefix, item.rel_path_in_mod)
+        key = arcname.lower()
+        if key in seen_lower:
+            duplicates.append(arcname)
+            continue
+        seen_lower.add(key)
+        plan.append((arcname, item))
+        total_bytes += _item_size_bytes(item)
+
+    return plan, duplicates, total_bytes
+
+
 def create_map_zip(
     output_zip: Path,
     mod_prefix: str,
@@ -64,24 +102,13 @@ def create_map_zip(
     output_zip = Path(output_zip)
     output_zip.parent.mkdir(parents=True, exist_ok=True)
 
-    # Deduplicate strictly case-insensitively before writing
-    seen_lower: Set[str] = set()
-    plan: List[Tuple[str, PackItem]] = []
-    duplicates: List[str] = []
-
-    for item in items:
-        arcname = build_zip_arcname(mod_prefix, item.rel_path_in_mod)
-        key = arcname.lower()
-        if key in seen_lower:
-            duplicates.append(arcname)
-            continue
+    plan, duplicates, _est_bytes = dedupe_pack_items(items, default_mod_prefix=mod_prefix)
+    for arcname, item in plan:
         if item.disk_path is not None:
             if not item.disk_path.is_file():
                 raise FileNotFoundError(f"Cannot pack missing file: {item.disk_path}")
         elif item.pak_source is None:
             raise ValueError(f"PackItem has neither disk_path nor pak_source: {arcname}")
-        seen_lower.add(key)
-        plan.append((arcname, item))
 
     if not plan:
         raise ValueError("No files selected to pack into the ZIP archive.")
