@@ -277,6 +277,10 @@ QCheckBox {
     background: transparent;
 }
 
+QCheckBox:disabled {
+    color: #5C6776;
+}
+
 QCheckBox::indicator {
     width: 13px;
     height: 13px;
@@ -294,8 +298,15 @@ QCheckBox::indicator:checked {
 }
 
 QCheckBox::indicator:disabled {
-    background-color: #1E232A;
-    border: 1px solid #363E49;
+    background-color: #181C22;
+    border: 1px solid #2E3641;
+    image: none;
+}
+
+QCheckBox::indicator:checked:disabled {
+    background-color: #262C34;
+    image: url("__CHECK_DISABLED__");
+    border: none;
 }
 
 QTabWidget::pane {
@@ -435,8 +446,15 @@ QTableWidget::indicator:checked {
 }
 
 QTableWidget::indicator:disabled {
-    background-color: #22272F;
-    border: 1px solid #39414C;
+    background-color: #181C22;
+    border: 1px solid #2E3641;
+    image: none;
+}
+
+QTableWidget::indicator:checked:disabled {
+    background-color: #262C34;
+    image: url("__CHECK_DISABLED__");
+    border: none;
 }
 
 QHeaderView::section {
@@ -536,7 +554,12 @@ def get_retro_qss() -> str:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     cyan_path = (base / "assets" / "check_cyan.png").as_posix()
     amber_path = (base / "assets" / "check_amber.png").as_posix()
-    return RETRO_QSS.replace("__CHECK_CYAN__", cyan_path).replace("__CHECK_AMBER__", amber_path)
+    disabled_path = (base / "assets" / "check_disabled.png").as_posix()
+    return (
+        RETRO_QSS.replace("__CHECK_CYAN__", cyan_path)
+        .replace("__CHECK_AMBER__", amber_path)
+        .replace("__CHECK_DISABLED__", disabled_path)
+    )
 
 
 class ElidedLabel(QLabel):

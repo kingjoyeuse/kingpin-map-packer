@@ -25,6 +25,7 @@ python -m PyInstaller `
     --add-data "assets\app_icon.png;assets" `
     --add-data "assets\check_cyan.png;assets" `
     --add-data "assets\check_amber.png;assets" `
+    --add-data "assets\check_disabled.png;assets" `
     "KingpinMapPacker.pyw"
 
 Write-Host "Built standalone executable: $PSScriptRoot\dist\KingpinMapPacker.exe" -ForegroundColor Green

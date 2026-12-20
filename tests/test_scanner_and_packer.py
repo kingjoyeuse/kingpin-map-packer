@@ -1051,6 +1051,90 @@ class LiveGuiWorkflowTests(unittest.TestCase):
             finally:
                 dlg.close()
 
+    def test_wireframe_disables_and_restores_model_options(self) -> None:
+        from src.retro_widgets import get_retro_qss
+
+        qss = get_retro_qss()
+        self.assertIn("QCheckBox:disabled", qss)
+        self.assertIn("QCheckBox::indicator:checked:disabled", qss)
+        self.assertIn("check_disabled.png", qss)
+        self.assertTrue((Path(__file__).resolve().parent.parent / "assets" / "check_disabled.png").is_file())
+
+        bsp_18 = Path(r"C:\Games\kingpin2\main\maps\3dmark_18.bsp")
+        if not bsp_18.is_file():
+            self.skipTest("Local test BSP 3dmark_18.bsp not present")
+
+        win = KingpinMapPackerWindow(initial_bsps=[bsp_18])
+        try:
+            sess = win.current_session()
+            self.assertIsNotNone(sess)
+            models = [a for a in sess.scan_result.custom_assets if a.category == "Model"]
+            self.assertGreaterEqual(len(models), 1)
+            asset = models[0]
+            sess._inspect_asset(asset)
+
+            # Default: wireframe OFF -> Textured=True, Edges=False, both enabled
+            self.assertFalse(sess.model_wireframe_chk.isChecked())
+            self.assertTrue(sess.model_textured_chk.isEnabled())
+            self.assertTrue(sess.model_edges_chk.isEnabled())
+            self.assertTrue(sess.model_textured_chk.isChecked())
+            self.assertFalse(sess.model_edges_chk.isChecked())
+
+            # Enable Edges, then turn on Wireframe -> both disabled & checked states remembered
+            sess.model_edges_chk.setChecked(True)
+            sess.model_wireframe_chk.setChecked(True)
+            self.assertFalse(sess.model_textured_chk.isEnabled())
+            self.assertFalse(sess.model_edges_chk.isEnabled())
+            self.assertTrue(sess.model_textured_chk.isChecked())
+            self.assertTrue(sess.model_edges_chk.isChecked())
+
+            # Re-selecting a model while wireframe is ON must keep them disabled
+            sess._inspect_asset(models[-1])
+            self.assertFalse(sess.model_textured_chk.isEnabled())
+            self.assertFalse(sess.model_edges_chk.isEnabled())
+
+            # Popped-out 3D model lightbox starts disabled when opened in wireframe mode
+            dlg = AssetLightboxDialog(
+                asset,
+                sess.mod_dir,
+                textured=sess._model_textured,
+                show_edges=sess._model_show_edges,
+                wireframe=sess._model_wireframe,
+                parent=sess,
+            )
+            try:
+                self.assertTrue(dlg.wireframe_chk.isChecked())
+                self.assertFalse(dlg.textured_chk.isEnabled())
+                self.assertFalse(dlg.edges_chk.isEnabled())
+                self.assertTrue(dlg.textured_chk.isChecked())
+                self.assertTrue(dlg.edges_chk.isChecked())
+
+                # Turn wireframe OFF inside lightbox -> re-enables and restores both states
+                dlg.wireframe_chk.setChecked(False)
+                self.assertTrue(dlg.textured_chk.isEnabled())
+                self.assertTrue(dlg.edges_chk.isEnabled())
+                self.assertTrue(dlg.textured_chk.isChecked())
+                self.assertTrue(dlg.edges_chk.isChecked())
+                self.assertTrue(dlg.model_view.textured())
+                self.assertTrue(dlg.model_view.show_edges())
+                self.assertFalse(dlg.model_view.wireframe())
+
+                # Turn wireframe ON again -> disabled again
+                dlg.wireframe_chk.setChecked(True)
+                self.assertFalse(dlg.textured_chk.isEnabled())
+                self.assertFalse(dlg.edges_chk.isEnabled())
+            finally:
+                dlg.close()
+
+            # Turn wireframe OFF in dock -> both re-enabled with exact saved states intact
+            sess.model_wireframe_chk.setChecked(False)
+            self.assertTrue(sess.model_textured_chk.isEnabled())
+            self.assertTrue(sess.model_edges_chk.isEnabled())
+            self.assertTrue(sess.model_textured_chk.isChecked())
+            self.assertTrue(sess.model_edges_chk.isChecked())
+        finally:
+            win.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -293,8 +293,7 @@ class AssetLightboxDialog(QDialog):
             self.wireframe_chk.setToolTip("Show hollow depth-cued wireframe mesh only")
             self.wireframe_chk.toggled.connect(self._on_options_changed)
             btn_row.addWidget(self.wireframe_chk)
-            self.textured_chk.setEnabled(not wireframe)
-            self.edges_chk.setEnabled(not wireframe)
+            self._sync_option_states()
 
             reset_btn = QPushButton("Reset View")
             reset_btn.setObjectName("filterBtn")
@@ -307,15 +306,18 @@ class AssetLightboxDialog(QDialog):
         btn_row.addWidget(close_btn)
         lay.addLayout(btn_row)
 
+    def _sync_option_states(self) -> None:
+        wf = self.wireframe_chk.isChecked()
+        self.textured_chk.setEnabled(not wf)
+        self.edges_chk.setEnabled(not wf)
+
     def _on_options_changed(self) -> None:
         if self.model_view is not None:
-            wf = self.wireframe_chk.isChecked()
-            self.textured_chk.setEnabled(not wf)
-            self.edges_chk.setEnabled(not wf)
+            self._sync_option_states()
             self.model_view.set_render_options(
                 textured=self.textured_chk.isChecked(),
                 show_edges=self.edges_chk.isChecked(),
-                wireframe=wf,
+                wireframe=self.wireframe_chk.isChecked(),
             )
 
     def _on_view_changed(self, yaw: float, pitch: float, zoom: float, _px: float, _py: float) -> None:
@@ -1633,6 +1635,7 @@ class MapSessionWidget(QWidget):
             self.model_textured_chk.setVisible(True)
             self.model_edges_chk.setVisible(True)
             self.model_wireframe_chk.setVisible(True)
+            self._sync_model_option_states()
             self.model_reset_btn.setVisible(True)
             self.inspect_zoom_btn.setVisible(True)
             return
@@ -1660,12 +1663,16 @@ class MapSessionWidget(QWidget):
         self._inspected_zoom = zoom
         self._inspected_pan = (pan_x, pan_y)
 
+    def _sync_model_option_states(self) -> None:
+        wf = self._model_wireframe
+        self.model_textured_chk.setEnabled(not wf)
+        self.model_edges_chk.setEnabled(not wf)
+
     def _on_model_render_toggled(self) -> None:
         self._model_textured = self.model_textured_chk.isChecked()
         self._model_show_edges = self.model_edges_chk.isChecked()
         self._model_wireframe = self.model_wireframe_chk.isChecked()
-        self.model_textured_chk.setEnabled(not self._model_wireframe)
-        self.model_edges_chk.setEnabled(not self._model_wireframe)
+        self._sync_model_option_states()
         self.dock_model_3d.set_render_options(
             textured=self._model_textured,
             show_edges=self._model_show_edges,
@@ -1709,8 +1716,7 @@ class MapSessionWidget(QWidget):
                 chk.blockSignals(True)
                 chk.setChecked(val)
                 chk.blockSignals(False)
-            self.model_textured_chk.setEnabled(not self._model_wireframe)
-            self.model_edges_chk.setEnabled(not self._model_wireframe)
+            self._sync_model_option_states()
             self.dock_model_3d.set_model(
                 get_cached_model_mesh(a, self.mod_dir),
                 yaw=self._inspected_yaw,
